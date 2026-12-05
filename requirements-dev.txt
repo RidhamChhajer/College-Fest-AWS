@@ -1,0 +1,4 @@
+boto3
+moto[dynamodb,sqs,sns,s3]>=5
+pytest
+cfn-lint

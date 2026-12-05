@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fest Platform</title>
+<style>
+  :root { --bg:#1d1d20; --card:#38383d; --text:#fff; --muted:#d9d5d7; --accent:#b01c38; --soft:#f0b4c0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 20px; }
+  .bar { display:flex; gap:8px; margin-bottom:20px; }
+  input { padding:10px 12px; border-radius:8px; border:1px solid #55555c; background:#2b2b2e; color:var(--text); font-size:16px; }
+  .bar input { flex:1; }
+  button { padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-size:16px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .stats { display:flex; gap:12px; margin-bottom:20px; flex-wrap:wrap; }
+  .stat { background:var(--accent); border-radius:10px; padding:12px 18px; min-width:150px; }
+  .stat b { display:block; font-size:28px; }
+  .card { background:var(--card); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .card h2 { margin:0 0 4px; font-size:20px; }
+  .meta { color:var(--muted); margin:0 0 10px; }
+  .seats { color:var(--soft); font-weight:600; }
+  .poster { max-width:100%; border-radius:8px; margin:8px 0; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .row input { flex:1; min-width:150px; }
+  .msg { margin-top:8px; min-height:1.2em; }
+  .error { color:var(--soft); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Fest Platform</h1>
+  <p class="sub">Browse events and register. Paste your ApiUrl from the stack outputs.</p>
+  <div class="bar">
+    <input id="api" placeholder="https://xxxx.execute-api.region.amazonaws.com/dev" aria-label="API URL">
+    <button id="load">Load</button>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div id="events"></div>
+</main>
+<script>
+const $ = (selector) => document.querySelector(selector);
+const api = $('#api');
+try { api.value = localStorage.getItem('apiUrl') || ''; } catch (e) {}
+
+async function call(path, options) {
+  const res = await fetch(api.value.trim().replace(/\/$/, '') + path, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data.errors || [data.error]).filter(Boolean).join(', ') || res.statusText);
+  return data;
+}
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  children.forEach((child) => node.append(child));
+  return node;
+}
+
+function eventCard(ev) {
+  const msg = el('div', { className: 'msg' });
+  const name = el('input', { placeholder: 'Your name', maxLength: 100 });
+  const email = el('input', { placeholder: 'Email', type: 'email' });
+  const button = el('button', { textContent: 'Register', disabled: ev.seatsLeft === 0 });
+  button.onclick = async () => {
+    msg.className = 'msg';
+    msg.textContent = 'Sending...';
+    try {
+      const out = await call('/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventId: ev.eventId, name: name.value, email: email.value }),
+      });
+      msg.textContent = out.message + '. Refresh in a few seconds to see the seat count.';
+    } catch (err) {
+      msg.className = 'msg error';
+      msg.textContent = err.message;
+    }
+  };
+  const card = el('div', { className: 'card' },
+    el('h2', { textContent: ev.title }),
+    el('p', { className: 'meta', textContent: `${new Date(ev.date).toLocaleString()} at ${ev.venue}` }),
+    el('span', { className: 'seats', textContent: ev.seatsLeft ? `${ev.seatsLeft} of ${ev.capacity} seats left` : 'Full' }));
+  if (ev.posterUrl) card.append(el('img', { className: 'poster', src: ev.posterUrl, alt: `${ev.title} poster` }));
+  card.append(el('div', { className: 'row' }, name, email, button), msg);
+  return card;
+}
+
+async function load() {
+  try { localStorage.setItem('apiUrl', api.value); } catch (e) {}
+  const eventsBox = $('#events');
+  try {
+    const [{ events }, stats] = await Promise.all([call('/events'), call('/stats')]);
+    $('#stats').replaceChildren(
+      el('div', { className: 'stat' }, el('b', { textContent: stats.totalEvents }), 'events'),
+      el('div', { className: 'stat' }, el('b', { textContent: stats.totalRegistrations }), 'registrations'));
+    eventsBox.replaceChildren(...events.map(eventCard));
+  } catch (err) {
+    eventsBox.replaceChildren(el('p', { className: 'error', textContent: 'Could not load: ' + err.message }));
+  }
+}
+$('#load').onclick = load;
+if (api.value) load();
+</script>
+</body>
+</html>

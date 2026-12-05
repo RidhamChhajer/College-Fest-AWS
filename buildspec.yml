@@ -1,0 +1,18 @@
+# For AWS CodeBuild (Course 6). Set the environment variable ARTIFACT_BUCKET to an S3 bucket you own.
+version: 0.2
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      - pip install -r requirements-dev.txt
+  build:
+    commands:
+      - cfn-lint template.yaml
+      - pytest -q
+  post_build:
+    commands:
+      - aws cloudformation package --template-file template.yaml --s3-bucket $ARTIFACT_BUCKET --output-template-file packaged.yaml
+artifacts:
+  files:
+    - packaged.yaml
